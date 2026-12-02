@@ -164,6 +164,14 @@ public:
         const int model=selectedModel();
         syncModel(model);
         handleCommand(model);
+        if(comparisonChanged.exchange(false)) {
+            // Apply the trims and matching gain with the recalled EQ settings.
+            const auto bank=static_cast<size_t>(model);
+            inputSmooth.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(static_cast<double>(inputTrim[bank]->load())));
+            outputSmooth.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(static_cast<double>(outputTrim[bank]->load())));
+            gainSmooth.setCurrentAndTargetValue(targetGain(model));
+            blendSmooth.setCurrentAndTargetValue(original[bank]->load()>.5f?0.:1.);
+        }
         switch(model) {
             case 0: render(engine,b,model); break;
             case 1: render(engine1,b,model); break;
@@ -219,42 +227,75 @@ public:
     void changeProgramName(int,const juce::String&) override {}
     bool hasEditor() const override { return true; }
     juce::AudioProcessorEditor* createEditor() override;
+    void saveComparison(int slot) {
+        {
+            const juce::ScopedLock lock(getCallbackLock());
+            comparisons[static_cast<size_t>(slot)]=captureSound();
+            savedComparisons.fetch_or(1u << slot);
+            lastComparison=slot;
+        }
+        markComparisonChanged();
+    }
+    void recallComparison(int slot) {
+        {
+            // JUCE's VST3 wrapper uses this lock around processBlock.
+            const juce::ScopedLock lock(getCallbackLock());
+            const auto& saved=comparisons[static_cast<size_t>(slot)];
+            if(!saved.isValid()) return;
+            restoreSound(saved.createCopy());
+            comparisonChanged=true;
+            lastComparison=slot;
+        }
+        markComparisonChanged();
+    }
+    bool hasComparison(int slot) const { return (savedComparisons.load() & (1u << slot)) != 0; }
+    int selectedComparison() const { return lastComparison.load(); }
+    bool isBlind() const { return blind.load(); }
+    void startBlind() {
+        if(!hasComparison(0) || !hasComparison(1)) return;
+        blindFirstSlot=random.nextInt(2);
+        blind=true;
+        selectBlind(0);
+    }
+    void selectBlind(int choice) {
+        if(isBlind()) recallComparison(blindFirstSlot ^ choice);
+    }
+    int selectedBlindChoice() const { return selectedComparison() ^ blindFirstSlot; }
+    void revealComparison() { blind=false; }
+
     void getStateInformation(juce::MemoryBlock& dst) override {
-        auto saved=state.copyState();
-        saved.setProperty("uiSize",uiSize.load(),nullptr);
-        for(int model=0;model<controls::modelCount;++model) {
-            const auto prefix=controls::prefix(model);
-            const auto& match=matches[static_cast<size_t>(model)];
-            saved.setProperty(prefix+"matchDb",match.db.load(),nullptr);
-            saved.setProperty(prefix+"hasMatch",match.learned.load(),nullptr);
-            saved.setProperty(prefix+"inputLufs",match.inputLufs.load(),nullptr);
-            saved.setProperty(prefix+"outputLufs",match.outputLufs.load(),nullptr);
+        juce::ValueTree saved;
+        {
+            const juce::ScopedLock lock(getCallbackLock());
+            saved=captureSound();
+            saved.setProperty("uiSize",uiSize.load(),nullptr);
+            saved.setProperty("lastComparison",lastComparison.load(),nullptr);
+            for(size_t i=0;i<comparisons.size();++i) {
+                if(!comparisons[i].isValid()) continue;
+                juce::ValueTree slot(slotTypes[i]);
+                slot.appendChild(comparisons[i].createCopy(),nullptr);
+                saved.appendChild(slot,nullptr);
+            }
         }
         if(auto xml=saved.createXml()) copyXmlToBinary(*xml,dst);
     }
     void setStateInformation(const void* data,int size) override {
-        if(auto xml=getXmlFromBinary(data,size); xml && xml->hasTagName(state.state.getType()))
-        {
+        if(auto xml=getXmlFromBinary(data,size); xml && xml->hasTagName(state.state.getType())) {
             auto restored=juce::ValueTree::fromXml(*xml);
+            const juce::ScopedLock lock(getCallbackLock());
+            for(size_t i=0;i<comparisons.size();++i) {
+                const auto slot=restored.getChildWithName(slotTypes[i]);
+                comparisons[i]=slot.getChildWithName(defaults.getType());
+                if(slot.isValid()) restored.removeChild(slot,nullptr);
+            }
+            savedComparisons=(comparisons[0].isValid()?1u:0u) | (comparisons[1].isValid()?2u:0u);
+            const auto selected=static_cast<int>(restored.getProperty("lastComparison",-1));
+            lastComparison=selected>=0 && selected<2 && hasComparison(selected)?selected:-1;
+            blind=false; comparisonChanged=false;
             uiSize=juce::jlimit(1,3,static_cast<int>(restored.getProperty("uiSize",2)));
-            // Supply defaults for missing parameters when reading older states.
-            // Keep existing session values intact.
-            for(const auto& child:defaults) {
-                const auto id=child.getProperty("id");
-                if(!restored.getChildWithProperty("id",id).isValid()) restored.addChild(child.createCopy(),-1,nullptr);
-            }
-            for(int model=0;model<controls::modelCount;++model) {
-                const auto prefix=controls::prefix(model);
-                auto& match=matches[static_cast<size_t>(model)];
-                const auto db=static_cast<float>(restored.getProperty(prefix+"matchDb",0.f));
-                match.db=std::isfinite(db)?juce::jlimit(-24.f,24.f,db):0.f;
-                match.learned=std::isfinite(db)&&static_cast<bool>(restored.getProperty(prefix+"hasMatch",false));
-                const auto in=static_cast<float>(restored.getProperty(prefix+"inputLufs",0.f));
-                const auto out=static_cast<float>(restored.getProperty(prefix+"outputLufs",0.f));
-                match.inputLufs=std::isfinite(in)?in:0.f; match.outputLufs=std::isfinite(out)?out:0.f;
-            }
-            command=4; learning=false; progress=0; learnResult=0;
-            state.replaceState(restored);
+            restored.removeProperty("uiSize",nullptr);
+            restored.removeProperty("lastComparison",nullptr);
+            restoreSound(restored);
         }
     }
     double targetGain(int model) const {
@@ -267,9 +308,13 @@ public:
         command=model*8+(learning.load() && learningModel.load()==model?2:1);
     }
     void resetMatch() {
-        const auto model=selectedModel();
-        matches[static_cast<size_t>(model)].clear();
-        learning=false; progress=0; learnResult=0; command=model*8+3; matchRevision.fetch_add(1);
+        {
+            const juce::ScopedLock lock(getCallbackLock());
+            const auto model=selectedModel();
+            matches[static_cast<size_t>(model)].clear();
+            learning=false; progress=0; learnResult=0; command=model*8+3;
+        }
+        matchRevision.fetch_add(1);
     }
     std::array<EQMatchState,controls::modelCount> matches;
     std::atomic<bool> learning{false};
@@ -285,6 +330,50 @@ public:
     std::atomic<uint32_t> meterSequence{0};
     std::atomic<double> meterTimeoutSeconds{.15};
 private:
+    juce::ValueTree captureSound() {
+        auto saved=state.copyState();
+        for(int model=0;model<controls::modelCount;++model) {
+            const auto prefix=controls::prefix(model);
+            const auto& match=matches[static_cast<size_t>(model)];
+            saved.setProperty(prefix+"matchDb",match.db.load(),nullptr);
+            saved.setProperty(prefix+"hasMatch",match.learned.load(),nullptr);
+            saved.setProperty(prefix+"inputLufs",match.inputLufs.load(),nullptr);
+            saved.setProperty(prefix+"outputLufs",match.outputLufs.load(),nullptr);
+        }
+        return saved;
+    }
+    void restoreSound(juce::ValueTree restored) {
+        // Supply defaults for missing parameters when reading older states.
+        // Keep existing session values intact.
+        for(const auto& child:defaults) {
+            const auto id=child.getProperty("id");
+            if(!restored.getChildWithProperty("id",id).isValid()) restored.addChild(child.createCopy(),-1,nullptr);
+        }
+        for(int model=0;model<controls::modelCount;++model) {
+            const auto prefix=controls::prefix(model);
+            auto& match=matches[static_cast<size_t>(model)];
+            const auto db=static_cast<float>(restored.getProperty(prefix+"matchDb",0.f));
+            match.db=std::isfinite(db)?juce::jlimit(-24.f,24.f,db):0.f;
+            match.learned=std::isfinite(db)&&static_cast<bool>(restored.getProperty(prefix+"hasMatch",false));
+            const auto in=static_cast<float>(restored.getProperty(prefix+"inputLufs",0.f));
+            const auto out=static_cast<float>(restored.getProperty(prefix+"outputLufs",0.f));
+            match.inputLufs=std::isfinite(in)?in:0.f; match.outputLufs=std::isfinite(out)?out:0.f;
+        }
+        command=4; learning=false; progress=0; learnResult=0;
+        state.replaceState(restored);
+    }
+    void markComparisonChanged() {
+        updateHostDisplay(ChangeDetails{}.withNonParameterStateChanged(true));
+    }
+
+    static constexpr const char* slotTypes[]{"ComparisonA","ComparisonB"};
+    std::array<juce::ValueTree,2> comparisons;
+    std::atomic<unsigned> savedComparisons{0};
+    std::atomic<int> lastComparison{-1};
+    std::atomic<bool> blind{false},comparisonChanged{false};
+    juce::Random random;
+    int blindFirstSlot=0;
+
     void syncModel(int model) {
         if(model!=activeModel) {
             loudness.cancel(); learning=false; progress=0; learnResult=0;
@@ -489,10 +578,10 @@ public:
         spectrumToggle.setTooltip("Show input and post-LUFS-compensation spectra instead of the meters. Display only; audio processing is unchanged.");
         spectrumToggle.onClick=[this] {
             const bool active=spectrumToggle.getToggleState();
-            spectrum.clear(); processor.spectrumActive.store(active,std::memory_order_relaxed);
-            spectrum.setVisible(active); leftMeter.setVisible(!active); rightMeter.setVisible(!active);
+            updateSpectrumVisibility();
             spectrumToggle.setButtonText(active?"Spectrum ON":"Spectrum OFF"); resized();
-            if(sizeChanged) sizeChanged(); repaint();
+            if(sizeChanged) sizeChanged();
+            repaint();
         };
         addAndMakeVisible(leftMeter); addAndMakeVisible(rightMeter);
         lastMeterSequence=processor.meterSequence.load(std::memory_order_acquire);
@@ -517,14 +606,51 @@ public:
             processor.updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));
             if(sizeChanged) sizeChanged();
         };
+        for(auto* button : {&slotA,&slotB,&saveA,&saveB,&blindCompare,&blindOne,&blindTwo,&reveal}) {
+            addChildComponent(*button);
+            button->setColour(juce::TextButton::buttonColourId,style::ink.brighter(.15f));
+            button->setColour(juce::TextButton::buttonOnColourId,style::gold.darker(.15f));
+            button->setColour(juce::TextButton::textColourOffId,style::cream);
+            button->setColour(juce::TextButton::textColourOnId,style::ink);
+        }
+        slotA.setComponentID("recallA"); slotB.setComponentID("recallB");
+        saveA.setComponentID("saveA"); saveB.setComponentID("saveB");
+        blindCompare.setComponentID("blindCompare"); blindOne.setComponentID("blindOne"); blindTwo.setComponentID("blindTwo"); reveal.setComponentID("reveal");
+        slotA.setTooltip("Recall saved settings and LUFS compensation from slot A.");
+        slotB.setTooltip("Recall saved settings and LUFS compensation from slot B.");
+        saveA.setTooltip("Save the current settings and learned LUFS compensation to slot A.");
+        saveB.setTooltip("Save the current settings and learned LUFS compensation to slot B.");
+        blindCompare.setTooltip("Save both slots first. Then listen with the settings and meters hidden.");
+        const auto save=[this](int slot) { processor.saveComparison(slot); refreshComparison(); };
+        const auto recall=[this](int slot) { processor.recallComparison(slot); bindModel(processor.selectedModel()); refreshComparison(); refreshMatch(); };
+        saveA.onClick=[save] { save(0); }; saveB.onClick=[save] { save(1); };
+        slotA.onClick=[recall] { recall(0); }; slotB.onClick=[recall] { recall(1); };
+        blindCompare.onClick=[this] {
+            blindHeight=logicalHeight();
+            processor.startBlind();
+            refreshComparison();
+            bindModel(processor.selectedModel());
+        };
+        const auto selectBlind=[this](int choice) {
+            processor.selectBlind(choice);
+            bindModel(processor.selectedModel());
+            refreshComparison();
+        };
+        blindOne.onClick=[selectBlind] { selectBlind(0); };
+        blindTwo.onClick=[selectBlind] { selectBlind(1); };
+        reveal.onClick=[this] { processor.revealComparison(); bindModel(processor.selectedModel()); refreshComparison(); refreshMatch(); };
+        refreshComparison();
         setSize(980,830); startTimerHz(60);
     }
     ~EQPanel() override { processor.spectrumActive=false; stopTimer(); setLookAndFeel(nullptr); }
     std::function<void()> sizeChanged;
-    int logicalHeight() const { return 830+(spectrum.isVisible() && controls::hasFrequencies(shownModel)?182:0); }
+    int logicalHeight() const {
+        if(processor.isBlind()) return blindHeight;
+        return 830+(spectrumToggle.getToggleState() && controls::hasFrequencies(shownModel)?182:0);
+    }
     void resized() override {
         spectrumToggle.setBounds(570,10,150,26);
-        const int shift=spectrum.isVisible()?182:0;
+        const int shift=spectrumToggle.getToggleState()?182:0;
         const int extra=logicalHeight()-830;
         spectrum.setBounds(48,139,884,364);
         sizeChoice.setBounds(750,10,180,26);
@@ -541,14 +667,21 @@ public:
         linkToggle.setBounds(400,327+shift,180,26);
         selector.setBounds(540,42,180,30);
         reset.setBounds(750,42,180,30);
+        slotA.setBounds(540,78,36,23); saveA.setBounds(581,78,58,23);
+        slotB.setBounds(649,78,36,23); saveB.setBounds(690,78,58,23);
+        blindCompare.setBounds(770,78,160,23);
+        const auto blindY=logicalHeight()/2-19;
+        blindOne.setBounds(339,blindY,82,38); blindTwo.setBounds(433,blindY,82,38);
+        reveal.setBounds(527,blindY,114,38);
         learnButton.setBounds(48,729+extra,140,28); resetMatchButton.setBounds(200,729+extra,110,28);
         enableMatchButton.setBounds(322,729+extra,110,28); originalButton.setBounds(444,729+extra,140,28);
         matchReadout.setBounds(602,729+extra,330,28); matchStatus.setBounds(48,764+extra,884,20);
     }
     void paint(juce::Graphics& g) override {
         using namespace style;
-        const int shift=spectrum.isVisible()?182:0;
+        const int shift=spectrumToggle.getToggleState()?182:0;
         const int extra=logicalHeight()-830;
+        if(blindVisible) { g.fillAll(ink); return; }
         g.fillAll(cream);
         g.setColour(ink); g.setFont(juce::FontOptions(11.f));
         g.drawText("YODO AUDIO    /    AIRWINDOWS DSP",32,17,520,20,juce::Justification::left);
@@ -607,16 +740,55 @@ public:
         g.drawText("STEREO  /  FLOAT / DOUBLE",700,796+extra,248,24,juce::Justification::right);
     }
 private:
+    void updateModelVisibility() {
+        linkToggle.setVisible(!blindVisible);
+        for(size_t i=0;i<knobs.size();++i)
+            knobs[i].setVisible(!blindVisible && i<static_cast<size_t>(controls::count(shownModel)));
+    }
+
+    void updateSpectrumVisibility() {
+        const auto active=!blindVisible && spectrumToggle.getToggleState();
+        spectrum.clear();
+        processor.spectrumActive.store(active,std::memory_order_relaxed);
+        spectrum.setVisible(active);
+        leftMeter.setVisible(!blindVisible && !active);
+        rightMeter.setVisible(!blindVisible && !active);
+    }
+
+    void refreshComparison() {
+        const auto isBlind=processor.isBlind();
+        if(!visibilityReady || isBlind!=blindVisible) {
+            blindVisible=isBlind;
+            visibilityReady=true;
+            tooltip.hideTip();
+            for(auto* child:getChildren()) child->setVisible(isBlind==(child==&blindOne || child==&blindTwo || child==&reveal));
+            updateModelVisibility();
+            updateSpectrumVisibility();
+            resized();
+            if(sizeChanged) sizeChanged();
+            repaint();
+        }
+        if(isBlind) {
+            const auto choice=processor.selectedBlindChoice();
+            blindOne.setToggleState(choice==0,juce::dontSendNotification);
+            blindTwo.setToggleState(choice==1,juce::dontSendNotification);
+        }
+        slotA.setEnabled(processor.hasComparison(0));
+        slotB.setEnabled(processor.hasComparison(1));
+        blindCompare.setEnabled(processor.hasComparison(0) && processor.hasComparison(1));
+        slotA.setToggleState(processor.selectedComparison()==0,juce::dontSendNotification);
+        slotB.setToggleState(processor.selectedComparison()==1,juce::dontSendNotification);
+    }
+
     void bindModel(int model) {
         if(model==shownModel) return;
         gainLinkAttachment.reset();
         enableMatchAttachment.reset(); originalAttachment.reset();
         for(auto& attachment:attachments) attachment.reset();
         shownModel=model;
-        linkToggle.setVisible(true);
+        updateModelVisibility();
         for(int i=0;i<8;++i) {
             auto& slider=knobs[static_cast<size_t>(i)];
-            slider.setVisible(i<controls::count(model));
             if(i>=controls::count(model)) continue;
             slider.setName(controls::name(model,i));
             slider.setTooltip(juce::String(controls::tip(model,i))+" Double-click to reset.");
@@ -643,7 +815,7 @@ private:
         matchReadout.setText(learned?"Match "+trim:"Match -- dB",juce::dontSendNotification);
         learnButton.setButtonText(active?"Finish Learning":"Learn Match");
         enableMatchButton.setButtonText(enableMatchButton.getToggleState()?"Match ON":"Match OFF");
-        originalButton.setButtonText(originalButton.getToggleState()?"A: Original":"B: Processed");
+        originalButton.setButtonText(originalButton.getToggleState()?"Listen: Original":"Listen: Processed");
         juce::String text;
         if(active) text=controls::modelName(shownModel)+" learning: "+juce::String(processor.progress.load(),1)+" / 15 s of audio";
         else if(processor.learnResult.load()==static_cast<int>(LoudnessMatch::Result::tooShort)) text="Not enough audio. Play at least 3 seconds and retry.";
@@ -663,6 +835,11 @@ private:
             if(sizeChanged) sizeChanged();
         }
         bindModel(processor.selectedModel());
+        refreshComparison();
+        if(blindVisible) {
+            lastMeterTime=juce::Time::getMillisecondCounterHiRes();
+            return;
+        }
         refreshMatch();
         const auto now=juce::Time::getMillisecondCounterHiRes();
         const auto elapsed=(now-lastMeterTime)*.001;
@@ -694,7 +871,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> selectorAttachment;
     int shownModel=-1;
     juce::TextButton reset;
-    juce::TextButton learnButton{"Learn Match"},resetMatchButton{"Reset Match"},enableMatchButton{"Match ON"},originalButton{"B: Processed"};
+    juce::TextButton learnButton{"Learn Match"},resetMatchButton{"Reset Match"},enableMatchButton{"Match ON"},originalButton{"Listen: Processed"};
+    juce::TextButton slotA{"A"},slotB{"B"},saveA{"Save A"},saveB{"Save B"};
+    juce::TextButton blindCompare{"Blind Compare"},blindOne{"1"},blindTwo{"2"},reveal{"Reveal"};
+    bool visibilityReady=false,blindVisible=false;
+    int blindHeight=830;
     juce::Label matchReadout,matchStatus;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> enableMatchAttachment,originalAttachment;
     juce::TooltipWindow tooltip{this,600};

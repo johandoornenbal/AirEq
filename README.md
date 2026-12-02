@@ -134,7 +134,7 @@ The learned gain is fixed after measurement, ramps over 20 ms and is capped at
 can exceed available headroom. Relearn after changing the source or EQ settings.
 
 - **Match ON/OFF** applies or disables the selected EQ's saved adjustment.
-- **A: Original / B: Processed** compares untouched input with the EQ path including
+- **Listen: Original / Listen: Processed** compares untouched input with the EQ path including
   trims and enabled matching, using a 5 ms crossfade. The EQ keeps processing while
   Original is selected. FatEQ Original and host bypass receive one sample of
   delay; Slew4 receives two,
@@ -147,6 +147,25 @@ Changing model cancels learning and preserves the last successful adjustment.
 Host bypass pauses measurement. Silent, short or failed measurements preserve the
 last successful result. New instances have no learned adjustment and open on
 Processed. Matching defaults enabled but applies unity until a match is learned.
+
+## Settings A/B and blind comparison
+
+Set up a sound and learn its LUFS match if desired, then click **Save A**.
+Repeat for **Save B**. Click **A** or **B** to switch between the snapshots.
+Each snapshot includes the selected EQ model, its settings and the other model banks,
+and each model's learned LUFS compensation and Match ON/OFF state.
+Saving to an occupied slot replaces that snapshot.
+
+With both slots saved, **Blind Compare** randomly assigns A and B to buttons
+**1** and **2** with equal odds for either assignment, then starts playback of
+slot **1**. The assignment stays fixed while you switch between the two
+numbered buttons. Only **1**, **2**, and **Reveal** are visible. **Reveal**
+restores the interface, highlights the active A/B slot, and keeps it playing.
+Each new blind session draws a fresh assignment.
+
+The DAW project saves both snapshots. Projects reopen in the normal view.
+The spectrum and meters are hidden during blind mode, and the window keeps
+its starting size so a model change cannot give away the assignment.
 
 ## Existing sessions
 
