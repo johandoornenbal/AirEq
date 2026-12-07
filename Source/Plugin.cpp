@@ -4,6 +4,7 @@
 
 #include "EQControls.h"
 #include "BezEQ3Engine.h"
+#include "BezEQ4Engine.h"
 #include "FatEQEngine.h"
 #include "SmoothEQ3Engine.h"
 #include "SmoothEQ2Engine.h"
@@ -80,7 +81,7 @@ public:
     void prepareToPlay(double rate,int maximumBlockSize) override {
         spectrumFeed.prepare(rate);
         sampleRate=rate; engine.reset(rate); engine1.reset(rate);
-        engine2.reset(rate); engine3.reset(rate); engine4.reset(rate); engine5.reset(rate); engine6.reset(rate); engine7.reset(rate); engine8.reset(rate); engine9.reset(rate); engine10.reset(rate); engine11.reset(rate); engine12.reset(rate);
+        engine2.reset(rate); engine3.reset(rate); engine4.reset(rate); engine5.reset(rate); engine6.reset(rate); engine7.reset(rate); engine8.reset(rate); engine9.reset(rate); engine10.reset(rate); engine11.reset(rate); engine12.reset(rate); engine13.reset(rate);
         dryFloat.setSize(2,juce::jmax(1,maximumBlockSize)); dryDouble.setSize(2,juce::jmax(1,maximumBlockSize));
         dryHistory={};
         activeModel=selectedModel(); setLatencySamples(controls::latency(activeModel)); peaks[0]=0; peaks[1]=0;
@@ -186,6 +187,7 @@ public:
             case 10: render(engine10,b,model); break;
             case 11: render(engine11,b,model); break;
             case 12: render(engine12,b,model); break;
+            case 13: render(engine13,b,model); break;
             default: break;
         }
         publishMeters(b);
@@ -392,6 +394,7 @@ private:
                 case 10: engine10.reset(sampleRate); break;
                 case 11: engine11.reset(sampleRate); break;
                 case 12: engine12.reset(sampleRate); break;
+                case 13: engine13.reset(sampleRate); break;
                 default: break;
             }
             setLatencySamples(controls::latency(model));
@@ -443,6 +446,7 @@ private:
     EverySlewEngine engine6;
     Slew4Engine engine7;
     FastDistanceEngine engine12;
+    BezEQ4Engine engine13;
     Air4Engine engine8;
     BiquadHiLoEngine engine9;
     BiquadStackEngine engine10;

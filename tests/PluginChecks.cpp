@@ -2,6 +2,7 @@
 #include "../Source/EQControls.h"
 #include "../Source/PearLiteEQEngine.h"
 #include "../Source/BezEQ3Engine.h"
+#include "../Source/BezEQ4Engine.h"
 #include "../Source/FatEQEngine.h"
 #include "../Source/SmoothEQ3Engine.h"
 #include "../Source/SmoothEQ2Engine.h"
@@ -117,7 +118,7 @@ void trimChecks() {
         // A known output trim must be applied exactly once after the original EQ.
         out.setValueNotifyingHost(out.convertTo0to1(-6));
         p->setProcessingPrecision(juce::AudioProcessor::doublePrecision); p->prepareToPlay(48000,256);
-        PearLiteEQEngine pear; BezEQ3Engine bez;
+        PearLiteEQEngine pear; BezEQ3Engine bez; BezEQ4Engine bez4;
         FatEQEngine fat; SmoothEQ3Engine smooth3; SmoothEQ2Engine smooth2; PearEQEngine fullPear;
         FastDistanceEngine distance; distance.reset(48000);
         Air4Engine air; air.reset(48000);
@@ -126,7 +127,7 @@ void trimChecks() {
         BiquadNonLinEngine biquad11; biquad11.reset(48000);
 
         EverySlewEngine every; Slew4Engine slew; every.reset(48000); slew.reset(48000);
-        pear.reset(48000); bez.reset(48000); fat.reset(48000); smooth3.reset(48000); smooth2.reset(48000); fullPear.reset(48000);
+        pear.reset(48000); bez.reset(48000); bez4.reset(48000); fat.reset(48000); smooth3.reset(48000); smooth2.reset(48000); fullPear.reset(48000);
         juce::AudioBuffer<double> audio(2,256),expected(2,256); juce::MidiBuffer midi;
         for(int i=0;i<256;++i) for(int c=0;c<2;++c) audio.setSample(c,i,.1*std::sin(i*.05*(c+1)));
         expected.makeCopyOf(audio); double* ptr[]{expected.getWritePointer(0),expected.getWritePointer(1)};
@@ -144,6 +145,7 @@ void trimChecks() {
             case 10: biquad10.processDoubleReplacing(ptr,ptr,256); break;
             case 11: biquad11.processDoubleReplacing(ptr,ptr,256); break;
             case 12: distance.processDoubleReplacing(ptr,ptr,256); break;
+            case 13: bez4.processDoubleReplacing(ptr,ptr,256); break;
 
         }
         p->processBlock(audio,midi);
@@ -183,24 +185,25 @@ int main() try {
     juce::ScopedJuceInitialiser_GUI init;
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
     require(parameter(*p,"model").getValue()==0,"PearLiteEQ is not the default");
-    require(p->getParameters().size()==120,"Unexpected parameter layout");
+    require(p->getParameters().size()==133,"Unexpected parameter layout");
     juce::StringArray oldIds;
     for(int model:{0,1}) for(int i=0;i<controls::count(model);++i) oldIds.add(controls::id(model,i));
     oldIds.add("model");
     for(int model:{0,1}) oldIds.add(controls::linkId(model));
     for(int model:{0,1}) { oldIds.add(controls::matchId(model)); oldIds.add(controls::originalId(model)); }
     for(int model:{0,1}) { oldIds.add(controls::inputId(model)); oldIds.add(controls::outputId(model)); }
-    for(int model=2;model<12;++model) {
+    for(int model=2;model<13;++model) {
         for(int i=0;i<controls::count(model);++i) oldIds.add(controls::id(model,i));
         oldIds.add(controls::linkId(model)); oldIds.add(controls::matchId(model)); oldIds.add(controls::originalId(model));
         oldIds.add(controls::inputId(model)); oldIds.add(controls::outputId(model));
     }
-    require(oldIds.size()==114,"Old parameter fixture is incomplete");
+    require(oldIds.size()==120,"Old parameter fixture is incomplete");
     for(int i=0;i<oldIds.size();++i) require(dynamic_cast<juce::RangedAudioParameter*>(p->getParameters()[i])->paramID==oldIds[i],"Original parameter order changed");
     for(double rate:{44100.,48000.,96000.,192000.}) {
         for(int model=0;model<controls::modelCount;++model) { bypassChecks<float>(*p,model,rate); bypassChecks<double>(*p,model,rate); }
         compare<PearLiteEQEngine,float>(*p,0,rate); compare<PearLiteEQEngine,double>(*p,0,rate);
         compare<BezEQ3Engine,float>(*p,1,rate); compare<BezEQ3Engine,double>(*p,1,rate);
+        compare<BezEQ4Engine,float>(*p,13,rate); compare<BezEQ4Engine,double>(*p,13,rate);
         compare<FatEQEngine,float>(*p,2,rate); compare<FatEQEngine,double>(*p,2,rate);
         compare<SmoothEQ3Engine,float>(*p,3,rate); compare<SmoothEQ3Engine,double>(*p,3,rate);
         compare<SmoothEQ2Engine,float>(*p,4,rate); compare<SmoothEQ2Engine,double>(*p,4,rate);
@@ -217,7 +220,7 @@ int main() try {
     }
     meterChecks(); trimChecks();
     UI ui(*p);
-    for(int model:{0,1,2,3,4,5,6,7,8,9,10,11,12,0}) {
+    for(int model:{0,1,2,3,4,5,6,7,8,9,10,11,12,13,0}) {
         ui.selectModel(model);
         require(close(parameter(*p,"model").convertFrom0to1(parameter(*p,"model").getValue()),model),"Selector not bound");
         int visible=0;

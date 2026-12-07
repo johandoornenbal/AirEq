@@ -1,6 +1,6 @@
 # AirEq Studio
 
-A native studio UI for **Airwindows PearLiteEQ, BezEQ3, FatEQ, SmoothEQ3,
+A native studio UI for **Airwindows PearLiteEQ, BezEQ3, BezEQ4, FatEQ, SmoothEQ3,
 SmoothEQ2, PearEQ, EverySlew, Slew4, Air4, BiquadHiLo, BiquadStack, BiquadNonLin and FastDistance**, using the cream,
 charcoal and brass style of [ToTape Studio](https://github.com/johandoornenbal/tape).
 **PearLiteEQ is the default.** Built with JUCE as a **VST3 for Apple Silicon Macs
@@ -25,6 +25,7 @@ The controls follow each original plugin, displayed from low to high bands:
 | --- | --- | --- |
 | PearLiteEQ | Bass, Low mid, High mid, High | 50% |
 | BezEQ3 | Four band levels and four frequency controls | 50% |
+| BezEQ4 | Four band levels and four frequency controls | 50% |
 | FatEQ | Bass, Low mid, High mid, High, EQ output | Tone 50%, EQ output 100% |
 | SmoothEQ3 | Bass, Mid, High | 50% |
 | SmoothEQ2 | Four band levels and four frequency controls | 50% |
@@ -56,7 +57,7 @@ DarkF and Ratio are native normalized controls, not Hz or numerical compression 
 Its original processing is unchanged; it uses the same LUFS comparison, trims and gain linking as the other models.
 
 PearLiteEQ, FatEQ, SmoothEQ3 and PearEQ retain their fixed crossovers.
-BezEQ3 and SmoothEQ2 show the four original frequency controls below the gains.
+BezEQ3, BezEQ4 and SmoothEQ2 show the four original frequency controls below the gains.
 FatEQ's **EQ output** is Chris's original gain before his ClipOnly2 stage,
 separate from the wrapper Output trim. All processing bodies, including FatEQ's
 saturation, clipping and dithering, are unchanged. Frequency controls retain their

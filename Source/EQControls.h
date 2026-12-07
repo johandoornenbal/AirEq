@@ -1,21 +1,21 @@
 #pragma once
 #include <array>
 namespace controls {
-constexpr int modelCount=13;
-constexpr std::array<const char*,modelCount> models{"PearLiteEQ","BezEQ3","FatEQ","SmoothEQ3","SmoothEQ2","PearEQ","EverySlew","Slew4","Air4","BiquadHiLo","BiquadStack","BiquadNonLin","FastDistance"};
+constexpr int modelCount=14;
+constexpr std::array<const char*,modelCount> models{"PearLiteEQ","BezEQ3","FatEQ","SmoothEQ3","SmoothEQ2","PearEQ","EverySlew","Slew4","Air4","BiquadHiLo","BiquadStack","BiquadNonLin","FastDistance","BezEQ4"};
 constexpr std::array<const char*,8> names{"High","High mid","Low mid","Bass","High frequency","High mid frequency","Low mid frequency","Bass frequency"};
 inline juce::String modelName(int model) { return models[static_cast<size_t>(model)]; }
-inline int count(int model) { constexpr std::array<int,modelCount> counts{4,8,5,3,8,6,4,1,4,2,3,5,1}; return counts[static_cast<size_t>(model)]; }
-inline juce::String prefix(int model) { constexpr std::array<const char*,modelCount> prefixes{"pear_","bez_","fat_","smooth3_","smooth2_","peareq_","everyslew_","slew4_","air4_","biquadhilo_","biquadstack_","biquadnonlin_","fastdistance_"}; return prefixes[static_cast<size_t>(model)]; }
+inline int count(int model) { constexpr std::array<int,modelCount> counts{4,8,5,3,8,6,4,1,4,2,3,5,1,8}; return counts[static_cast<size_t>(model)]; }
+inline juce::String prefix(int model) { constexpr std::array<const char*,modelCount> prefixes{"pear_","bez_","fat_","smooth3_","smooth2_","peareq_","everyslew_","slew4_","air4_","biquadhilo_","biquadstack_","biquadnonlin_","fastdistance_","bez4_"}; return prefixes[static_cast<size_t>(model)]; }
 inline juce::String id(int model,int index) { return prefix(model)+juce::String(index); }
 inline juce::String matchId(int model) { return prefix(model)+"matchEnabled"; }
 inline juce::String originalId(int model) { return prefix(model)+"original"; }
 inline juce::String inputId(int model) { return prefix(model)+"inputTrim"; }
 inline juce::String outputId(int model) { return prefix(model)+"outputTrim"; }
 inline juce::String linkId(int model) { return prefix(model)+"linkIO"; }
-inline bool hasFrequencies(int model) { return model==1 || model==4; }
+inline bool hasFrequencies(int model) { return model==1 || model==4 || model==13; }
 inline int primaryCount(int model) { return hasFrequencies(model)?4:count(model); }
-inline int primaryIndex(int model,int column) { return model>=6?column:model==2?(column==4?4:3-column):primaryCount(model)-1-column; }
+inline int primaryIndex(int model,int column) { return model>=6 && !hasFrequencies(model)?column:model==2?(column==4?4:3-column):primaryCount(model)-1-column; }
 inline float defaultValue(int model,int index) { if(model==12) return 0.f; if(model==9) return 0.f; if(model==10) return .5f; if(model==11) { constexpr std::array<float,5> defaults{0.f,.5f,.7071f,0.f,1.f}; return defaults[static_cast<size_t>(index)]; } if(model==8) { constexpr std::array<float,4> defaults{.5f,.5f,.52f,0.f}; return defaults[static_cast<size_t>(index)]; } if(model==6) { constexpr std::array<float,4> defaults{0.f,1.f,.16f,1.f}; return defaults[static_cast<size_t>(index)]; } return model==2 && index==4?1.f:.5f; }
 inline int latency(int model) { return model==2?1:model==7?2:0; }
 inline juce::StringArray choices() { juce::StringArray result; for(auto* name:models) result.add(name); return result; }
@@ -39,7 +39,7 @@ inline const char* description(int model) {
         "SMOOTH EQ 2  /  FOUR-BAND EQUALIZER", "PEAR FILTER  /  SIX-BAND EQUALIZER",
         "EVERYSLEW  /  MULTISTAGE SLEW LIMITER", "SLEW4  /  ADAPTIVE SLEW PROCESSOR", "AIR4  /  AIR + GROUND WITH SINEW",
         "BIQUAD HILO  /  HIGH-PASS + LOW-PASS", "BIQUAD STACK  /  STACKED FILTER",
-        "BIQUAD NONLIN  /  NONLINEAR FILTER", "FASTDISTANCE  /  DISTANCE PROCESSOR"};
+        "BIQUAD NONLIN  /  NONLINEAR FILTER", "FASTDISTANCE  /  DISTANCE PROCESSOR", "BEZIER 4  /  FOUR-BAND EQUALIZER"};
     return text[static_cast<size_t>(model)];
 }
 inline juce::String tip(int model,int index) {

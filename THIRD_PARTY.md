@@ -98,3 +98,13 @@ the SDK-free adapter, retaining the original initialization, parameter default,
 float/double processing bodies and the project's established fixed dither seeds.
 Reference tests match those seeds and verify exact float/double output across
 44.1–192 kHz, parameter extremes, automation, variable blocks, silence and reset.
+
+
+## Airwindows BezEQ4
+
+The original MIT-licensed WinVST sources are preserved in
+`third_party/airwindows/BezEQ4` from Airwindows commit
+[`b2b3533beb4fe1940dee3f0c13e4ccf2e775c137`](https://github.com/airwindows/airwindows/tree/b2b3533beb4fe1940dee3f0c13e4ccf2e775c137/plugins/WinVST/BezEQ4).
+The standalone adapter uses the original float and double processing bodies
+and the project's fixed dither seeds. BezEQ4 is appended to the model selector
+with a separate parameter and loudness-match bank.

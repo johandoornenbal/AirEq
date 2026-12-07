@@ -2,6 +2,7 @@
 #include "../Source/EQControls.h"
 #include "../Source/PearLiteEQEngine.h"
 #include "../Source/BezEQ3Engine.h"
+#include "../Source/BezEQ4Engine.h"
 #include "../Source/FatEQEngine.h"
 #include "../Source/SmoothEQ3Engine.h"
 #include "../Source/SmoothEQ2Engine.h"
@@ -263,6 +264,7 @@ int main() try {
     learn<Slew4Engine>(*p,ui,7);
     learn<Air4Engine>(*p,ui,8);
     learn<FastDistanceEngine>(*p,ui,12);
+    learn<BezEQ4Engine>(*p,ui,13);
     learn<BiquadHiLoEngine>(*p,ui,9);
     param(*p,controls::id(10,1)).setValueNotifyingHost(.65f);
     learn<BiquadStackEngine>(*p,ui,10);
@@ -294,6 +296,7 @@ int main() try {
     verifyAppliedAfterSwitch<Slew4Engine>(*p,7);
     verifyAppliedAfterSwitch<Air4Engine>(*p,8);
     verifyAppliedAfterSwitch<FastDistanceEngine>(*p,12);
+    verifyAppliedAfterSwitch<BezEQ4Engine>(*p,13);
     verifyAppliedAfterSwitch<BiquadHiLoEngine>(*p,9);
     verifyAppliedAfterSwitch<BiquadStackEngine>(*p,10);
     verifyAppliedAfterSwitch<BiquadNonLinEngine>(*p,11);
@@ -305,7 +308,7 @@ int main() try {
         param(*p,controls::originalId(model)).setValueNotifyingHost(model%2?1.f:0.f);
         param(*p,controls::matchId(model)).setValueNotifyingHost(model%2?0.f:1.f);
     }
-    for(int model:{0,1,2,3,4,5,6,7,8,9,10,11,12,0,1}) {
+    for(int model:{0,1,2,3,4,5,6,7,8,9,10,11,12,13,0,1}) {
         ui.select(model);
         check(dynamic_cast<juce::TextButton&>(ui.component("matchEnabled")).getToggleState()==(model%2==0),"Model match enable not recalled");
         check(dynamic_cast<juce::TextButton&>(ui.component("abOriginal")).getToggleState()==(model%2==1),"Model A/B not recalled");
@@ -320,8 +323,19 @@ int main() try {
         check(param(*restored,controls::originalId(model)).getValue()==param(*p,controls::originalId(model)).getValue(),"Session lost A/B");
         check(param(*restored,controls::matchId(model)).getValue()==param(*p,controls::matchId(model)).getValue(),"Session lost match enable");
     }
-    // The previous twelve-model release has no FastDistance bank.
-    auto twelve=learned.createCopy();
+    // Sessions saved before BezEQ4 lack its bank and learned match.
+    auto thirteen=learned.createCopy();
+    for(int i=thirteen.getNumChildren();--i>=0;)
+        if(thirteen.getChild(i).getProperty("id").toString().startsWith(controls::prefix(13))) thirteen.removeChild(i,nullptr);
+    for(const char* property:{"matchDb","hasMatch","inputLufs","outputLufs"}) thirteen.removeProperty(key(13,property),nullptr);
+    thirteen.getChildWithProperty("id","model").setProperty("value",12,nullptr);
+    restore(*restored,thirteen);
+    check(param(*restored,"model").convertFrom0to1(param(*restored,"model").getValue())==12,"FastDistance selection lost");
+    for(int i=0;i<controls::count(13);++i)
+        check(param(*restored,controls::id(13,i)).getValue()==.5f,"Old session lost BezEQ4 default");
+    check(!static_cast<bool>(snapshot(*restored).getProperty(key(13,"hasMatch"))),"Old session invented a BezEQ4 match");
+    // The twelve-model release has no FastDistance bank.
+    auto twelve=thirteen.createCopy();
     for(int i=twelve.getNumChildren();--i>=0;)
         if(twelve.getChild(i).getProperty("id").toString().startsWith("fastdistance_")) twelve.removeChild(i,nullptr);
     for(const char* property:{"matchDb","hasMatch","inputLufs","outputLufs"}) twelve.removeProperty(key(12,property),nullptr);
@@ -331,7 +345,7 @@ int main() try {
     check(param(*restored,controls::id(12,0)).getValue()==0.f,"Twelve-model session lost FastDistance default");
     check(!static_cast<bool>(snapshot(*restored).getProperty(key(12,"hasMatch"))),"Old session invented FastDistance match");
     // Nine-model sessions keep every old bank and initialize the new filters.
-    auto nine=learned.createCopy();
+    auto nine=thirteen.createCopy();
     for(int i=nine.getNumChildren();--i>=0;) {
         const auto id=nine.getChild(i).getProperty("id").toString();
         if(id.startsWith("biquad") || id.startsWith("fastdistance_")) nine.removeChild(i,nullptr);
@@ -350,7 +364,7 @@ int main() try {
         check(!static_cast<bool>(snapshot(*restored).getProperty(key(model,"hasMatch"))),"Old session invented Biquad match");
     }
     // Loading an eight-model session preserves all old banks and initializes Air4.
-    auto eight=learned.createCopy();
+    auto eight=thirteen.createCopy();
     for(int i=eight.getNumChildren();--i>=0;)
         if(eight.getChild(i).getProperty("id").toString().startsWith("air4_") || eight.getChild(i).getProperty("id").toString().startsWith("biquad") || eight.getChild(i).getProperty("id").toString().startsWith("fastdistance_")) eight.removeChild(i,nullptr);
     for(int model=8;model<controls::modelCount;++model) for(const char* property:{"matchDb","hasMatch","inputLufs","outputLufs"}) eight.removeProperty(key(model,property),nullptr);
@@ -363,7 +377,7 @@ int main() try {
     }
     for(int i=0;i<controls::count(8);++i) check(std::abs(param(*restored,controls::id(8,i)).getValue()-controls::defaultValue(8,i))<1.e-6,"Eight-model session lost Air4 defaults");
     check(!static_cast<bool>(snapshot(*restored).getProperty(key(8,"hasMatch"))),"Eight-model session invented Air4 match");
-    auto previous=learned.createCopy();
+    auto previous=thirteen.createCopy();
     for(int i=previous.getNumChildren();--i>=0;) {
         const auto id=previous.getChild(i).getProperty("id").toString();
         if(id.startsWith("everyslew_") || id.startsWith("slew4_") || id.startsWith("air4_") || id.startsWith("biquad") || id.startsWith("fastdistance_")) previous.removeChild(i,nullptr);
