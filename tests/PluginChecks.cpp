@@ -184,7 +184,12 @@ void meterChecks() {
 int main() try {
     juce::ScopedJuceInitialiser_GUI init;
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
-    require(parameter(*p,"model").getValue()==0,"PearLiteEQ is not the default");
+    auto& modelParam=parameter(*p,"model");
+    require(modelParam.convertFrom0to1(modelParam.getValue())==13,"BezEQ4 is not the default");
+    {
+        UI fresh(*p);
+        require(fresh.selector().getText()=="BezEQ4","New editor did not open on BezEQ4");
+    }
     require(p->getParameters().size()==133,"Unexpected parameter layout");
     juce::StringArray oldIds;
     for(int model:{0,1}) for(int i=0;i<controls::count(model);++i) oldIds.add(controls::id(model,i));

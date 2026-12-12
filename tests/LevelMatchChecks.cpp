@@ -410,6 +410,15 @@ int main() try {
         for(int i=0;i<controls::count(model);++i) check(param(*restored,controls::id(model,i)).getValue()==param(*p,controls::id(model,i)).getValue(),"Old session lost original tone controls");
     }
     for(int model=2;model<controls::modelCount;++model) check(!static_cast<bool>(snapshot(*restored).getProperty(key(model,"hasMatch"))),"Old session invented a new learned match");
+    auto legacyModel=old.getChildWithProperty("id","model");
+    legacyModel.setProperty("value",0,nullptr);
+    restore(*restored,old);
+    check(param(*restored,"model").getValue()==0,"Saved PearLiteEQ selection was replaced by the new default");
+    old.removeChild(legacyModel,nullptr);
+    auto& restoredModel=param(*restored,"model");
+    restoredModel.setValueNotifyingHost(restoredModel.convertTo0to1(13));
+    restore(*restored,old);
+    check(param(*restored,"model").getValue()==0,"Legacy state without a model lost the original default");
     // Reset the new EverySlew bank without clearing Slew4 or changing its original controls.
     ui.select(6);
     const auto slewValue=param(*p,controls::id(6,0)).getValue();

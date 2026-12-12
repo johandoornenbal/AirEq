@@ -3,7 +3,7 @@
 A native studio UI for **Airwindows PearLiteEQ, BezEQ3, BezEQ4, FatEQ, SmoothEQ3,
 SmoothEQ2, PearEQ, EverySlew, Slew4, Air4, BiquadHiLo, BiquadStack, BiquadNonLin and FastDistance**, using the cream,
 charcoal and brass style of [ToTape Studio](https://github.com/johandoornenbal/tape).
-**PearLiteEQ is the default.** Built with JUCE as a **VST3 for Apple Silicon Macs
+**BezEQ4 is the default for new instances.** Saved projects keep their selected model. Built with JUCE as a **VST3 for Apple Silicon Macs
 (M2 and later)**, macOS 11+. Independent adaptation; original DSP by Chris Johnson / Airwindows.
 
 ![PearLiteEQ editor](docs/ui-pearliteeq.png)

@@ -33,6 +33,8 @@ public:
             for(int i=0;i<controls::count(model);++i) values[static_cast<size_t>(model)][static_cast<size_t>(i)]=state.getRawParameterValue(controls::id(model,i));
         modelValue=state.getRawParameterValue("model");
         defaults=state.copyState();
+        // States without a model selection used the original PearLiteEQ default.
+        defaults.getChildWithProperty("id","model").setProperty("value",0,nullptr);
         for(int model=0;model<controls::modelCount;++model) {
             matchEnabled[static_cast<size_t>(model)]=state.getRawParameterValue(controls::matchId(model));
             original[static_cast<size_t>(model)]=state.getRawParameterValue(controls::originalId(model));
@@ -70,7 +72,7 @@ public:
             }
         };
         addBank(0); addBank(1);
-        p.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"model",1},"EQ model",controls::choices(),0));
+        p.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"model",1},"EQ model",controls::choices(),controls::defaultModel));
         for(int model:{0,1}) addLink(model);
         for(int model:{0,1}) addComparison(model);
         for(int model:{0,1}) addTrims(model);

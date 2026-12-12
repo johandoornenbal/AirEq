@@ -2,6 +2,7 @@
 #include <array>
 namespace controls {
 constexpr int modelCount=14;
+constexpr int defaultModel=13;
 constexpr std::array<const char*,modelCount> models{"PearLiteEQ","BezEQ3","FatEQ","SmoothEQ3","SmoothEQ2","PearEQ","EverySlew","Slew4","Air4","BiquadHiLo","BiquadStack","BiquadNonLin","FastDistance","BezEQ4"};
 constexpr std::array<const char*,8> names{"High","High mid","Low mid","Bass","High frequency","High mid frequency","Low mid frequency","Bass frequency"};
 inline juce::String modelName(int model) { return models[static_cast<size_t>(model)]; }

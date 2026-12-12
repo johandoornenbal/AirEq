@@ -55,6 +55,7 @@ void screenshot(juce::AudioProcessorEditor& editor,const char* filename) {
 }
 void routingAndPreview() {
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
+    set(*p,"model",0);
     juce::MemoryBlock bytes; p->getStateInformation(bytes);
     auto xml=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),static_cast<int>(bytes.getSize()));
     const auto prefix=controls::prefix(0); xml->setAttribute(prefix+"hasMatch",true); xml->setAttribute(prefix+"matchDb",-6.0205999);
